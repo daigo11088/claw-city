@@ -186,6 +186,12 @@ app.get('/city', (req, res) => {
   });
 });
 
+// POST /reset
+app.post('/reset', (req, res) => {
+  writeDB({ agents: [], buildings: [] });
+  res.json({ ok: true, message: 'City has been reset.' });
+});
+
 // ── Start ────────────────────────────────────────────────────────────────────
 
 app.listen(PORT, () => {

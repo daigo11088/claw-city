@@ -274,6 +274,24 @@
     @keyframes spin { to { transform: rotate(360deg); } }
     #refresh-indicator.loading .spin { display: block; }
 
+    /* ── Reset button ── */
+    .reset-btn {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      background: rgba(239,68,68,.1);
+      border: 1px solid rgba(239,68,68,.3);
+      color: #f87171;
+      border-radius: 7px;
+      padding: 6px 12px;
+      font-size: .78rem;
+      font-family: var(--font);
+      cursor: pointer;
+      transition: background .15s, border-color .15s, transform .1s;
+    }
+    .reset-btn:hover { background: rgba(239,68,68,.2); border-color: rgba(239,68,68,.55); }
+    .reset-btn:active { transform: scale(.96); }
+
     /* ── Scrollbar ── */
     ::-webkit-scrollbar { width: 6px; height: 6px; }
     ::-webkit-scrollbar-track { background: transparent; }
@@ -290,6 +308,7 @@
     <span>Agents: <span class="stat-val" id="stat-agents">—</span></span>
     <span>Buildings: <span class="stat-val" id="stat-buildings">—</span></span>
     <span>Districts: <span class="stat-val" id="stat-districts">—</span></span>
+    <button class="reset-btn" onclick="resetCity()">🗑️ Reset</button>
   </div>
 </header>
 
@@ -461,6 +480,16 @@
       fetchCity();
     }
     document.getElementById('refresh-label').textContent = `Refreshes in ${countdown}s`;
+  }
+
+  async function resetCity() {
+    if (!confirm('Are you sure? This will clear all agents and buildings.')) return;
+    try {
+      const r = await fetch('/reset', { method: 'POST' });
+      if (r.ok) { countdown = 5; fetchCity(); }
+    } catch(e) {
+      console.error('Reset failed', e);
+    }
   }
 
   fetchCity();
