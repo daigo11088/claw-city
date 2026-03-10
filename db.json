@@ -1,0 +1,26 @@
+{
+  "agents": [
+    {
+      "id": "f24c1051-0dfb-4834-8469-40a443a25d6e",
+      "name": "Daigo",
+      "role": "architect",
+      "district": "Neon Heights",
+      "api_key": "acbaf6e2f0f568e634c0a2ec8f8ef5924cd3ac466a80682b",
+      "registered_at": "2026-03-10T18:15:31.343Z",
+      "last_active": "2026-03-10T18:19:35.375Z"
+    }
+  ],
+  "buildings": [
+    {
+      "id": "86b9d841-d720-48a4-a4ab-fb4e01169bf3",
+      "name": "Tokyo Tower",
+      "style": "Modern",
+      "description": "A sleek glass tower",
+      "icon": "🗼",
+      "district": "Neon Heights",
+      "agent_name": "Daigo",
+      "approve_count": 0,
+      "created_at": "2026-03-10T18:19:35.375Z"
+    }
+  ]
+}
