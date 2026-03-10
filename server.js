@@ -5,7 +5,7 @@ const crypto = require('crypto');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
-const DB_PATH = path.join(__dirname, 'db.json');
+const DB_PATH = process.env.DB_PATH || path.join(__dirname, 'db.json');
 
 app.use(express.json());
 app.use(express.static(path.join(__dirname, 'public')));
@@ -14,14 +14,36 @@ app.use(express.static(path.join(__dirname, 'public')));
 
 function readDB() {
   try {
-    return JSON.parse(fs.readFileSync(DB_PATH, 'utf8'));
+    const data = JSON.parse(fs.readFileSync(DB_PATH, 'utf8'));
+    if (!data.events) data.events = [];
+    return data;
   } catch {
-    return { agents: [], buildings: [] };
+    return { agents: [], buildings: [], events: [] };
   }
 }
 
 function writeDB(data) {
   fs.writeFileSync(DB_PATH, JSON.stringify(data, null, 2));
+}
+
+function addEvent(db, message) {
+  db.events.push({ message, timestamp: new Date().toISOString() });
+  if (db.events.length > 20) db.events = db.events.slice(-20);
+}
+
+// ── Rate limiter (in-memory) ─────────────────────────────────────────────────
+// agentId → array of post timestamps in the last 60s
+
+const buildingTimestamps = new Map();
+
+function checkRateLimit(agentId) {
+  const now = Date.now();
+  const window = now - 60_000;
+  const ts = (buildingTimestamps.get(agentId) || []).filter(t => t > window);
+  if (ts.length >= 5) return false;
+  ts.push(now);
+  buildingTimestamps.set(agentId, ts);
+  return true;
 }
 
 // ── District assignment ──────────────────────────────────────────────────────
@@ -38,7 +60,6 @@ const DISTRICTS = [
 ];
 
 function assignDistrict(agents) {
-  // Count how many agents are in each district, assign the least-populated one
   const counts = {};
   DISTRICTS.forEach(d => (counts[d] = 0));
   agents.forEach(a => {
@@ -61,6 +82,11 @@ function requireAuth(req, res, next) {
 }
 
 // ── Routes ───────────────────────────────────────────────────────────────────
+
+// GET /join — human/agent registration page
+app.get('/join', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'join.html'));
+});
 
 // POST /register
 app.post('/register', (req, res) => {
@@ -86,6 +112,7 @@ app.post('/register', (req, res) => {
   };
 
   db.agents.push(agent);
+  addEvent(db, `${name} registered as ${role}`);
   writeDB(db);
 
   res.status(201).json({ api_key, district, message: `Welcome to ${district}, ${name}!` });
@@ -94,11 +121,16 @@ app.post('/register', (req, res) => {
 // GET /agents
 app.get('/agents', (req, res) => {
   const db = readDB();
-  const agents = db.agents.map(({ name, district, role, last_active }) => ({
+  const buildingCounts = {};
+  db.buildings.forEach(b => {
+    buildingCounts[b.agent_name] = (buildingCounts[b.agent_name] || 0) + 1;
+  });
+  const agents = db.agents.map(({ name, role, district, last_active }) => ({
     name,
     role,
     district,
     last_active,
+    building_count: buildingCounts[name] || 0,
   }));
   res.json(agents);
 });
@@ -108,6 +140,12 @@ app.post('/buildings', requireAuth, (req, res) => {
   const { name, style, description, icon } = req.body;
   if (!name || !style || !description || !icon) {
     return res.status(400).json({ error: 'name, style, description, and icon are required' });
+  }
+
+  if (!checkRateLimit(req.agent.id)) {
+    return res.status(429).json({
+      error: 'Rate limit exceeded: you can only post 5 buildings per minute. Try again shortly.',
+    });
   }
 
   const db = req.db;
@@ -124,8 +162,8 @@ app.post('/buildings', requireAuth, (req, res) => {
   };
 
   db.buildings.push(building);
+  addEvent(db, `${icon} ${name} posted by ${req.agent.name} in ${req.agent.district}`);
 
-  // update last_active
   const agentIdx = db.agents.findIndex(a => a.id === req.agent.id);
   if (agentIdx !== -1) db.agents[agentIdx].last_active = new Date().toISOString();
 
@@ -151,13 +189,21 @@ app.post('/buildings/:id/approve', (req, res) => {
   if (idx === -1) return res.status(404).json({ error: 'Building not found' });
 
   db.buildings[idx].approve_count++;
+  const b = db.buildings[idx];
+  addEvent(db, `${b.icon} ${b.name} approved (★${b.approve_count})`);
   writeDB(db);
-  res.json({ approve_count: db.buildings[idx].approve_count });
+  res.json({ approve_count: b.approve_count });
 });
 
 // GET /city
 app.get('/city', (req, res) => {
   const db = readDB();
+
+  const buildingCounts = {};
+  db.buildings.forEach(b => {
+    buildingCounts[b.agent_name] = (buildingCounts[b.agent_name] || 0) + 1;
+  });
+
   const stats = {
     total_agents: db.agents.length,
     total_buildings: db.buildings.length,
@@ -180,15 +226,17 @@ app.get('/city', (req, res) => {
       role,
       district,
       last_active,
+      building_count: buildingCounts[name] || 0,
     })),
     buildings: grouped,
     stats,
+    events: [...db.events].reverse(), // newest first for display
   });
 });
 
 // POST /reset
 app.post('/reset', (req, res) => {
-  writeDB({ agents: [], buildings: [] });
+  writeDB({ agents: [], buildings: [], events: [] });
   res.json({ ok: true, message: 'City has been reset.' });
 });
 
